@@ -2,6 +2,9 @@
 
 A web app for **Connected University** where a marketing user turns an event brief into approved, compliance-checked, ready-to-launch recruitment campaigns.
 
+- **Live Prototype:** https://edmo-360-campaign-planner-three.vercel.app/
+- **GitHub Repository:** https://github.com/KRISHNAKANT-KUSHWAHA/edmo-360-campaign-planner
+
 > All data in this project is fictional (`example.edu`). Launches are simulated — no real ads are published, no money is spent, and no real emails are sent.
 
 ---
@@ -51,6 +54,8 @@ Passwords are **never committed** to Git. They are read from your `.env` file (m
 | --- | --- | --- | --- |
 | **Marketing** | `marketing@example.edu` | `MARKETING_PASSWORD` | Full access to create, edit, approve, and launch campaigns |
 | **Admissions** | `advisor@example.edu` | `ADMISSIONS_PASSWORD` | Blocked from the planner (shows **Access Denied** and returns `403` from APIs) |
+
+> **Tip:** If you ever change `MARKETING_PASSWORD` or `ADMISSIONS_PASSWORD` in `.env`, re-run `node prisma/seed.mjs` (or `npm run db:setup`) so the hashed passwords in PostgreSQL stay in sync.
 
 ---
 
