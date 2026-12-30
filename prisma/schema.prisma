@@ -1,0 +1,133 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  MARKETING
+  ADMISSIONS
+}
+
+enum PlanStatus {
+  PROPOSED
+  APPROVED
+  LAUNCHED
+}
+
+enum Channel {
+  GOOGLE_SEARCH
+  META
+  LINKEDIN
+  RETARGETING
+}
+
+enum AssetKind {
+  AD
+  LANDING_PAGE
+  REGISTRATION_FORM
+}
+
+enum Action {
+  BRIEF_CREATED
+  BRIEF_EDITED
+  PLAN_GENERATED
+  OPTION_EDITED
+  PLAN_APPROVED
+  ASSET_GENERATED
+  ASSET_EDITED
+  ASSET_REGENERATED
+  ASSET_APPROVED
+  LAUNCHED
+}
+
+model User {
+  id           String          @id @default(uuid()) @db.Uuid
+  email        String          @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  briefs       CampaignBrief[]
+  events       AuditLog[]
+}
+
+model CampaignBrief {
+  id               String        @id @default(uuid()) @db.Uuid
+  creatorId        String        @db.Uuid
+  creator          User          @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+  eventType        String
+  program          String
+  title            String
+  startsAt         DateTime      @db.Timestamptz(3)
+  timeZone         String
+  audience         String
+  registrationGoal Int
+  paidBudgetCents  Int
+  version          Int           @default(1)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
+  plan             CampaignPlan?
+  events           AuditLog[]
+
+  @@index([createdAt])
+}
+
+model CampaignPlan {
+  briefId        String           @id @db.Uuid
+  brief          CampaignBrief    @relation(fields: [briefId], references: [id], onDelete: Restrict)
+  status         PlanStatus       @default(PROPOSED)
+  approvedAt     DateTime?        @db.Timestamptz(3)
+  launchedAt     DateTime?        @db.Timestamptz(3)
+  launchManifest Json?
+  options        CampaignOption[]
+  assets         Asset[]
+}
+
+model CampaignOption {
+  briefId                  String       @db.Uuid
+  plan                     CampaignPlan @relation(fields: [briefId], references: [briefId], onDelete: Restrict)
+  channel                  Channel
+  audience                 String
+  rationale                String
+  budgetCents              Int
+  costPerRegistrationCents Int
+  selected                 Boolean      @default(false)
+  ads                      Asset[]
+
+  @@id([briefId, channel])
+}
+
+model Asset {
+  id               String          @id @default(uuid()) @db.Uuid
+  briefId          String          @db.Uuid
+  plan             CampaignPlan    @relation(fields: [briefId], references: [briefId], onDelete: Restrict)
+  kind             AssetKind
+  channel          Channel?
+  option           CampaignOption? @relation(fields: [briefId, channel], references: [briefId, channel], onDelete: Restrict)
+  content          Json
+  revision         Int             @default(1)
+  approvedRevision Int?
+  approvedAt       DateTime?       @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([briefId, channel])
+}
+
+model AuditLog {
+  id         BigInt        @id @default(autoincrement())
+  briefId    String        @db.Uuid
+  brief      CampaignBrief @relation(fields: [briefId], references: [id], onDelete: Restrict)
+  actorId    String        @db.Uuid
+  actor      User          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action     Action
+  target     String
+  version    Int
+  details    Json
+  occurredAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@index([briefId, id])
+}
