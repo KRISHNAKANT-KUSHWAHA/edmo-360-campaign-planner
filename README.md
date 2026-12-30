@@ -11,11 +11,11 @@ A full-stack campaign planning prototype for **Connected University** built for 
 Requires **Node.js 22.19+** and a PostgreSQL database (e.g., Supabase or Neon).
 
 ```powershell
-# 1. Create your local environment file (then fill values privately)
-Copy-Item .env.example .env
-
-# 2. Install dependencies and generate the Prisma client
+# 1. Install dependencies
 npm ci --legacy-peer-deps
+
+# 2. Create your local environment file (then fill values privately)
+Copy-Item .env.example .env
 
 # 3. Deploy Prisma migrations and seed fictional accounts
 npm run db:setup
@@ -29,22 +29,32 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-### Environment Variables (`.env`)
+---
 
-Never commit `.env` or real credentials.
+## Environment Variables (`.env`)
 
+Never commit `.env` or real credentials. See [.env.example](.env.example).
+
+### Required
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | Pooled PostgreSQL connection string (append `?pgbouncer=true` on Supabase transaction pooler port `6543`) |
 | `DIRECT_URL` | Direct/session PostgreSQL connection string for Prisma migrations (port `5432`) |
+| `AUTH_URL` | Base URL for Auth.js callbacks (e.g., `http://localhost:3000` locally) |
 | `AUTH_SECRET` | Random 32-byte secret for Auth.js JWT sessions |
-| `AUTH_URL` | Exact app origin, e.g. http://localhost:3000 or your deployed HTTPS URL |
-| `OPENROUTER_API_KEY` | Optional server-only key for remote copy generation |
-| `OPENROUTER_MODEL` | Defaults to openrouter/free |
 | `MARKETING_PASSWORD` | Password (12+ chars) for seeded `marketing@example.edu` (**full access**) |
-| `ADMISSIONS_PASSWORD` | Password (12+ chars) for seeded `advisor@example.edu` (**blocked — 403 / access denied**) |
+| `ADMISSIONS_PASSWORD` | Password (12+ chars) for seeded `advisor@example.edu` (**blocked — 403 / Access Denied**) |
 
-*(In public submissions, provide demo passwords privately in your submission notes rather than committing them to Git.)*
+### Optional (LLM Text Generation & Host Config)
+| Variable | Purpose |
+| --- | --- |
+| `OPENROUTER_API_KEY` | Optional OpenRouter API key (takes priority if set; falls back to offline templates on error/timeout) |
+| `OPENROUTER_MODEL` | Optional OpenRouter model name (defaults to `openrouter/free`) |
+| `GEMINI_API_KEY` | Optional Google Gemini API key (used if OpenRouter key is not set; falls back to templates on error) |
+| `GEMINI_MODEL` | Optional Gemini model name (defaults to `gemini-3.5-flash-lite`) |
+| `AUTH_TRUST_HOST` | Set to `true` when running `next start` behind a custom host/proxy (`src/auth.ts` auto-trusts Vercel and `development`) |
+
+*(For public submissions, share demo passwords privately in your submission notes rather than committing them to Git.)*
 
 ---
 
@@ -52,17 +62,66 @@ Never commit `.env` or real credentials.
 
 ```mermaid
 flowchart LR
-  UI["Next.js App Router + Tailwind v4"] --> API["Route Handlers (/api/briefs, /api/flow)"]
+  UI["Next.js App Router + Tailwind v4"] --> API["Route Handlers (/api/briefs, /api/flow, /api/audit)"]
   API --> Auth["Auth.js Credentials + DB Role Check"]
   Auth --> Rules["Forecasts, Compliance Checks & Launch Gates"]
-  Rules --> Gen["Templates or optional Gemini"]
+  Rules --> Gen["TextGenerator (Templates + OpenRouter/Gemini)"]
   Rules --> DB[("PostgreSQL via Prisma 6")]
   DB --> Audit["Append-only AuditLog"]
 ```
 
-- **Auth & Roles:** Auth.js v5 Credentials provider with JWT sessions storing `user.id`. Every server page and API route re-checks the user's current `role` in PostgreSQL via `plannerAccess()` (`401` unauthenticated, `403` for Admissions).
+- **Auth & Roles:** Auth.js v5 Credentials provider with JWT sessions carrying `user.id`. Every server page and API route re-checks the user's current `role` in PostgreSQL via `plannerAccess()` (`401` unauthenticated, `403` for Admissions).
 - **Optimistic Locking:** Every mutation after creation requires the displayed brief `version` and atomically increments it inside Prisma; stale or illegal transitions return `409 Conflict`.
-- **Server-Side Enforcement:** Budget limits, character counts, outcome-promise blocking, email-consent validation, approval gates, and launch confirmation are all enforced on the server — not only in the UI.
+- **Server-Side Enforcement:** Budget limits, Unicode code-point character limits, outcome-promise blocking, email-consent validation, approval gates, and launch confirmation are all enforced on the server — not only in the UI.
+- **Stretch Chat Assistant:** `PlannerChatPanel` maps plain-language prompts (e.g., `"Plan a webinar for the Online MBA on Jan 14 with $4,000"`) to the exact same API endpoints and requires explicit **Confirm / Cancel** buttons before every brief creation, approval, or launch.
+
+---
+
+## Project Structure
+
+```text
+prisma/
+  schema.prisma            # User, CampaignBrief, CampaignPlan, CampaignOption, Asset, AuditLog
+  seed.mjs                 # Seeds fictional marketing@example.edu & advisor@example.edu
+  migrations/              # PostgreSQL migrations
+src/
+  auth.ts                  # Auth.js Credentials config & DB-backed plannerAccess()
+  app/
+    layout.tsx             # Global header & metadata
+    page.tsx               # Responsive split-screen sign-in page
+    api/
+      auth/[...nextauth]/  # Auth.js handler
+      briefs/route.ts      # GET/POST/PATCH briefs & channel options
+      flow/route.ts        # POST generate, edit, regenerate, approve, launch
+      audit/route.ts       # GET paginated AuditLog (BigInt ID serialized as string)
+    planner/
+      page.tsx             # Server-guarded planner entry (401 redirect, 403 Access Denied)
+      loading.tsx          # Route loading skeleton
+      Workspace.tsx        # Main orchestrator (Dashboard, Stepper, Brief, Options, Review, History, Chat)
+      Review.tsx           # Asset review grid & Launch confirmation modal wiring
+      History.tsx          # AuditLog drawer wiring
+  components/
+    dashboard/             # CampaignDashboard, StatCards, BudgetDistribution (SVG), CampaignTable, DashboardSkeleton, metrics
+    brief/                 # BriefForm, FormField, briefValidation
+    planner/               # AssetReviewCard, LaunchConfirmationModal, AuditLogDrawer
+    chat/                  # PlannerChatPanel, chatIntentParser
+    login/                 # LoginFormFields, SubmitButton
+    ui/                    # CampaignStepper
+    audit/                 # AuditTimeline (standalone reusable timeline view)
+  lib/
+    db.ts                  # Prisma client singleton
+    forecast.ts            # Channel rates, equal-cent split, registration estimates
+    assets.ts              # Compliance checks, character limits, offline templates
+    generator.ts           # OpenRouter / Gemini / offline template fallback generator
+    chat.ts                # Server-safe chat intent proposal logic
+    inputs.ts              # Strict Zod schemas
+tests/                     # Forecast, assets/compliance, migration (pglite), optional/live provider tests
+scripts/
+  access-check.mjs         # API role-access verification script
+docs/
+  architecture.md          # Design & verification plan
+  ui-qa.md                 # 360px / 768px mobile & accessibility QA report
+```
 
 ---
 
@@ -79,63 +138,53 @@ erDiagram
   User ||--o{ AuditLog : performs
 ```
 
-- **`CampaignBrief`:** Event details, UTC start time (`startsAt`), IANA `timeZone`, positive integer `registrationGoal`, integer `paidBudgetCents`, and `version` for concurrency control.
+- **`CampaignBrief`:** Event details, UTC `startsAt`, IANA `timeZone`, positive integer `registrationGoal`, integer `paidBudgetCents`, and `version`.
 - **`CampaignPlan`:** `PROPOSED` → `APPROVED` → `LAUNCHED`, with immutable `launchManifest` JSON captured at launch.
-- **`CampaignOption`:** 4 paid channels (`GOOGLE_SEARCH`, `META`, `LINKEDIN`, `RETARGETING`) with illustrative cost-per-registration rates (`$40`, `$25`, `$80`, `$20`), editable budgets, and selection state.
+- **`CampaignOption`:** `GOOGLE_SEARCH` (`$40`), `META` (`$25`), `LINKEDIN` (`$80`), `RETARGETING` (`$20`) illustrative CPRs, editable budgets, and selection state.
 - **`Asset`:** `AD` (one per selected channel), `LANDING_PAGE`, and `REGISTRATION_FORM` with `revision`, `approvedRevision`, and `approvedAt`.
-- **`AuditLog`:** Append-only table recording `actorId`, `action`, `target`, `version`, JSON `details`, and `occurredAt`.
+- **`AuditLog`:** Append-only log recording `actorId`, `action`, `target`, `version`, JSON `details`, and `occurredAt`.
 
 ---
 
 ## Key Decisions
 
-1. **Integer Cents for Money:** All budgets and costs per registration are stored in integer USD cents to eliminate floating-point rounding bugs (e.g., `19.99` → `1999`).
-2. **Offline-First Text Generation:** Template-based generation works reliably with zero external keys or network calls, rotating variants on regeneration using the asset revision number.
-3. **Unicode Code-Point Limits & Compliance Checks:** Enforces Google Search (`30` headline / `90` description), Meta & Retargeting (`40`/`125`), and LinkedIn (`70`/`150`) limits, blocks admission/job promise phrases, and requires an email-consent field with an unchecked default.
-4. **Immutable Launch Manifest:** Launch requires `confirmed: true`, matching `version`, and every expected asset approved at its current revision. Launching locks further edits and records a full snapshot in `AuditLog`.
-5. **Reusable UI Components:** Modular client components live in `src/components/brief/`, `src/components/login/`, `src/components/ui/CampaignStepper.tsx`, and `src/components/planner/` with accessible labels, keyboard focus rings, inline errors, and pending states.
+1. **Integer Cents for Money:** All budgets and CPRs use integer USD cents to avoid floating-point rounding bugs (e.g., `19.99` → `1999`).
+2. **Offline-First Text Generation:** Works with zero API keys using deterministic templates; optionally upgrades to **OpenRouter** or **Gemini** with automatic template fallback on any error/timeout.
+3. **Unicode Code-Point Limits & Compliance Checks:** Enforces Google Search (`30`/`90`), LinkedIn (`70`/`150`), and Meta/Retargeting (`40`/`125`), blocks admission/job outcome promises across all visible fields, and requires an unchecked `emailConsent` field.
+4. **Immutable Launch Manifest:** Launch requires `confirmed: true`, matching `version`, and every expected asset approved at its current revision; locks all further edits.
+5. **Accessible, Responsive UI:** Full keyboard focus traps on modals/drawers, inline validation alerts, `360px`/`768px` responsive cards, and native interactive SVG charts.
 
 ---
 
-## Chat, generation and history
-
-Open the floating chat assistant and preview “Plan a webinar for the Online MBA on Jan 14 with $4,000”. Review the date, local time, audience, registration goal and amount. Without a year the date rolls forward. Without a date the preview uses 14 days from today. Default time is 5 pm local, audience is prospective students and goal is 100 registrations. Try “Select all”, “Set Google to $500”, “Approve plan”, “Edit Google headline: Explore our MBA”, “Approve Google”, “Regenerate form” and “Launch”. Each action needs a separate confirmation. Chat understands supported English patterns locally. The transcript is temporary. Campaign changes persist.
-
-Set OPENROUTER_API_KEY in the server environment to use OpenRouter (default OPENROUTER_MODEL is openrouter/free). It takes priority over Gemini. Restart after changes. Leave all provider keys unset for offline templates. For Gemini use GEMINI_API_KEY or LLM_API_KEY instead. GEMINI_MODEL selects the model. This sends fictional event data and example copy to the selected provider for recommendations and drafts. Timeouts and invalid output fall back to templates. Open View activity history to inspect the generation source and saved changes. The drawer reads paginated GET /api/audit?id=… results.
-
-Set AUTH_URL to the exact origin used in your browser. Keep credentials in .env locally and in the host's server environment for deployment.
-
 ## Testing
-
-The marketing dashboard displays totals, a channel budget breakdown and a searchable campaign table. Open a row to resume a campaign. Choose New Campaign for a new event.
-
-The live OpenRouter test is opt-in. In PowerShell with a configured key run `$env:RUN_PROVIDER_CHECK='1'; node --env-file=.env node_modules/vitest/vitest.mjs run tests/provider.live.test.ts`. It sends fictional examples and does not write to the database.
-
-Run all unit and embedded database tests with:
 
 ```powershell
 npm test
 ```
 
-Coverage includes:
-- `src/components/brief/briefValidation.test.ts` — USD-to-cents conversion edge cases, integer goal checks, local-to-UTC date validation, timezone fallback, and full-form validation.
-- `tests/optional.test.ts` covers chat proposals, mocked Gemini output and fallback. For a live API check, use `node scripts/access-check.mjs` on 127.0.0.1:3199 with matching AUTH_URL. Adding `--simulate` creates one fictional campaign through simulated launch.
-- `tests/forecast.test.ts` — Equal budget split rounding and registration estimates.
-- `tests/assets.test.ts` — Inclusive Google 30/90 limits, rejection of 31/91, promise blocking, required email consent, empty/overspend plan blocking, and launch-readiness revision checks.
-- `tests/migration.test.ts` — Isolated in-memory PostgreSQL (`pglite`) migration verification.
+Latest verified run: **7 test files passed, 1 skipped (live provider)** · **56 passed, 1 skipped (57 total)**
+- `src/components/brief/briefValidation.test.ts` (13) — USD-to-cents, goal integers, UTC dates, form validation
+- `src/components/dashboard/metrics.test.ts` (6) — KPI aggregation, zero-budget/zero-campaign safety, SVG distribution, filters
+- `src/components/chat/chatIntentParser.test.ts` (8) — Plain-language parsing, year rollover, confirmation flags
+- `tests/forecast.test.ts` (4) — Equal-split rounding and registration estimates
+- `tests/assets.test.ts` (12) — Google 30/90 & 31/91, promise blocking, email consent, launch gates
+- `tests/optional.test.ts` (12) — Optional provider fallback & extended checks
+- `tests/migration.test.ts` (1) — Isolated in-memory PostgreSQL (`pglite`) migration constraints
+- `tests/provider.live.test.ts` (1 skipped unless `RUN_PROVIDER_CHECK=1`)
 
 ---
 
 ## How AI Coding Tools Were Used
 
-- **Codex:** Planned the architecture, created the Prisma schema and migrations, Auth.js scaffolding, forecast/compliance/workflow API routes (`/api/briefs`, `/api/flow`), `Review.tsx`, `Workspace.tsx`, and backend/migration tests.
-- **Antigravity:** Built the accessible `BriefForm` + conversion/validation helpers and tests (`src/components/brief/`), polished the responsive split-screen login page (`src/app/page.tsx`, `src/components/login/`), built the reusable `CampaignStepper` (`src/components/ui/CampaignStepper.tsx`), built standalone planner UI components (`AssetReviewCard`, `LaunchConfirmationModal`, `AuditLogDrawer` in `src/components/planner/`), diagnosed the Auth.js `UntrustedHost` error, and updated this `README.md`.
+- **Codex:** Architecture design, Prisma schema/migrations, Auth.js setup, API routes (`/api/briefs`, `/api/flow`, `/api/audit`), `generator.ts` (OpenRouter/Gemini + fallback), `Workspace.tsx`, `Review.tsx`, `History.tsx`, `access-check.mjs`, and backend/migration tests.
+- **Antigravity:** `BriefForm` + validation helpers/tests, split-screen login UI, `CampaignStepper`, `CampaignDashboard` suite + native SVG chart + tests, `AssetReviewCard`, `LaunchConfirmationModal`, `AuditLogDrawer`, `AuditTimeline`, `PlannerChatPanel` + intent parser + tests, `docs/ui-qa.md` mobile/accessibility audit, modal focus traps, and `README.md`.
 
-All generated code was reviewed against the assignment requirements and verified with automated tests and TypeScript checks.
+All code was verified with `npm test` and `npx tsc --noEmit`.
 
 ---
 
 ## What We Would Build Next
 
-- **End-to-end tests** (Playwright) verifying the full browser flow for both Marketing and Admissions accounts.
-- Add end-to-end browser coverage of chat confirmation expiry after campaign switches.
+- Add **Playwright E2E tests** verifying the full browser flow for both Marketing and Admissions accounts at `360px`, `768px`, and desktop.
+- Wire the standalone `AuditTimeline` component into a dedicated `/planner/[id]/audit` view alongside the drawer.
+- Add multi-institution tenancy and persistent draft version diffs.
