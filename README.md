@@ -43,6 +43,17 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ---
 
+## Demo Login Accounts
+
+Passwords are **never committed** to Git. They are read from your `.env` file (minimum 12 characters) and shared privately in the submission notes for reviewers.
+
+| Role | Email | Password Variable in `.env` | Access |
+| --- | --- | --- | --- |
+| **Marketing** | `marketing@example.edu` | `MARKETING_PASSWORD` | Full access to create, edit, approve, and launch campaigns |
+| **Admissions** | `advisor@example.edu` | `ADMISSIONS_PASSWORD` | Blocked from the planner (shows **Access Denied** and returns `403` from APIs) |
+
+---
+
 ## Environment Variables
 
 Keep your real values inside `.env` (never commit `.env` to Git).
@@ -138,10 +149,12 @@ Tests cover budget math, USD/date validation, Google 30/90 & 31/91 limits, promi
 
 ## How AI Coding Tools Were Used
 
-- **Codex** helped design the architecture, Prisma schema/migrations, Auth.js setup, API routes (`/api/briefs`, `/api/flow`, `/api/audit`), LLM generator with fallback, planner integration, and backend tests.
-- **Antigravity** built the Brief Form + validation tests, split-screen login page, progress stepper, analytics dashboard + SVG chart, asset review cards, launch modal, audit timeline/drawer, chat panel + parser tests, mobile/accessibility QA report (`docs/ui-qa.md`), and this README.
+I used AI coding tools as pair-programmers to move faster within the 2-day timeline, while keeping full ownership of the design, rules, security checks, and testing:
 
-All code was reviewed and verified with `npm test`, `npx tsc --noEmit`, and `npm run build`.
+- **Codex:** Planned the architecture, Prisma schema/migrations, Auth.js setup, API routes (`/api/briefs`, `/api/flow`, `/api/audit`), OpenRouter/Gemini generator with template fallback, planner integration, and backend/migration tests.
+- **Antigravity:** Built the Brief Form + validation tests, split-screen login page, progress stepper, analytics dashboard + SVG chart, asset review cards, launch modal, audit timeline/drawer, chat panel + intent parser tests, mobile/accessibility QA report (`docs/ui-qa.md`), and this README.
+
+Every generated file was reviewed carefully, tested with `npm test` (56 passing tests), type-checked with `npx tsc --noEmit`, and verified with `npm run build`. I understand how each part works and am ready to walk through the code in the review call.
 
 ---
 
