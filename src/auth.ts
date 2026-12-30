@@ -4,6 +4,15 @@ import { compare } from "bcryptjs";
 import { z } from "zod";
 import { db } from "./lib/db";
 
+// Prevent accidental localhost AUTH_URL from breaking redirects on Vercel.
+if (
+  process.env.VERCEL === "1" &&
+  process.env.AUTH_URL &&
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(process.env.AUTH_URL)
+) {
+  delete process.env.AUTH_URL;
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: process.env.AUTH_TRUST_HOST === "true" || !!process.env.AUTH_URL ||
     process.env.VERCEL === "1" || process.env.NODE_ENV === "development",
@@ -26,6 +35,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
       return session;
+    },
+    redirect({ url, baseUrl }) {
+      if (url.startsWith("/")) return `${baseUrl}${url}`;
+      try {
+        if (new URL(url).origin === baseUrl) return url;
+      } catch {
+        // Fall back to baseUrl on invalid URL.
+      }
+      return baseUrl;
     }
   }
 });

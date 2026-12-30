@@ -18,9 +18,24 @@ export const changes = z.strictObject({
   })).length(channels.length).refine(rows => new Set(rows.map(o => o.channel)).size === channels.length)
 });
 
+function getRequestOrigin(req: Request): string {
+  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwardedHost || req.headers.get("host")?.trim();
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  if (host && proto) {
+    return `${proto}://${host}`;
+  }
+  return new URL(req.url).origin;
+}
+
 export async function body(req: Request) {
-  const origin = new URL(process.env.AUTH_URL || req.url).origin;
-  if (req.headers.get("origin") !== origin ||
-      req.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
+  const requestOrigin = getRequestOrigin(req);
+  const configuredOrigin = process.env.AUTH_URL
+    ? (() => { try { return new URL(process.env.AUTH_URL).origin; } catch { return null; } })()
+    : null;
+  const originHeader = req.headers.get("origin");
+  const isSameOrigin = originHeader === requestOrigin || (configuredOrigin !== null && originHeader === configuredOrigin);
+  if (!isSameOrigin ||
+      req.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") return null;
   return req.json().catch(() => null);
 }
