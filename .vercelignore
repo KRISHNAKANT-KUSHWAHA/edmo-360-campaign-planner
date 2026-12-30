@@ -1,0 +1,7 @@
+.env
+.env.*
+*.zip
+docs/antigravity.md
+docs/ui-qa.md
+*.log
+coverage/
